@@ -1,7 +1,5 @@
 # Session Trace View Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add `cq trace --session <id>` which renders a session as a trace — lanes, duration bars, gaps, markers, parent→child edges — as a terminal waterfall, as span rows for agents, or as Chrome Trace Event JSON for Perfetto.
 
 **Architecture:** Three data-layer changes make durations and the spawn tree queryable (`tool_results.timestamp`, three new `file_registry` columns, a new `agents` view). A `trace` module then derives spans and gaps from those views, and three thin formatters render the same model. The Perfetto emitter is isolated so a future protobuf emitter is a one-module swap.

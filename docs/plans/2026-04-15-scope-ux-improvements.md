@@ -1,7 +1,5 @@
 # Scope UX Improvements
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Improve cq's scope feedback so users understand what's being queried and get actionable errors when things don't match.
 
 **Architecture:** Four targeted changes to existing code: (1) validate `--session` as UUID with clear errors, (2) make `cq projects` always unscoped, (3) show the actual path in auto-scope hints, (4) update the skill docs. All changes are in existing files, no new modules.

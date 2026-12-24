@@ -1,7 +1,5 @@
 # cq UX Round 2: Output Format Redesign Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Replace comfy-table output with per-command formatters (oneline, bar chart, light table), add color via owo-colors, and add --table/--no-color flags.
 
 **Architecture:** New `style` module provides shared formatting (color, padding, truncation, time). Each command owns its rendering logic and dispatches based on `OutputFormat`. The generic `print_results` in output.rs switches from comfy-table to light table style for `cq sql`.

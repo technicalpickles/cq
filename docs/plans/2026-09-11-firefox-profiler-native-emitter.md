@@ -1,7 +1,5 @@
 # Firefox Profiler Native Emitter Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Give `cq trace` a second output format, targeting Firefox Profiler's native processed-profile JSON directly, so tool spans and gaps render in distinct colors in the browser's Marker Chart (issue #49) — something the existing Chrome Trace emitter can never do, because Firefox Profiler's own Chrome Trace importer hardcodes every category to grey.
 
 **Architecture:** A new sibling module, `src/trace/firefox_profiler.rs`, reads the same `Span`/`Gap` model `perfetto.rs` already reads from `trace/mod.rs`. Two shared helpers (`marker_detail`, `truncate_for_marker`) move from `perfetto.rs` into `trace/mod.rs` so both emitters use identical detail-string truncation. `cq trace` gains a `--format <waterfall|perfetto|firefox-profiler>` enum; the existing `--perfetto` boolean stays as a deprecated alias for `--format perfetto`.

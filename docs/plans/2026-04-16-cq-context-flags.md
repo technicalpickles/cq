@@ -1,7 +1,5 @@
 # cq Context Flags (-A/-B/-C) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add grep-style `-A N` / `-B N` / `-C N` context flags to `cq tools` and `cq messages` so users can see the messages surrounding a match without writing SQL window functions.
 
 **Architecture:** When a context flag is set, each command takes a "context path" instead of its normal query path. The context path builds two CTEs — an ordered in-session row stream and a matches-only set — then expands each match into a window bounded by the session, deduplicates overlapping windows, and assigns a `match_group` integer via an islands-style gap detection. Rows carry `match_kind` (match/before/after) and `match_group` as metadata columns. Table output drops these columns and uses color + `--` separators for visual distinction (grep-faithful); JSON output keeps them. For `cq tools --json`, match rows retain the tool shape while context rows are message-shaped (heterogeneous, jq-native). Context is bounded to the session (never crosses), `--limit N` limits matches (not output rows, grep-style), and `--count-by` + context is rejected as a hard error.

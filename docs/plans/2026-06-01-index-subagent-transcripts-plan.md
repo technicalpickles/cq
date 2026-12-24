@@ -1,7 +1,5 @@
 # Index Subagent Transcripts Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Make subagent transcripts under `<session>/subagents/**/agent-*.jsonl` queryable in cq, tagged so callers can include/exclude/focus subagents, while keeping the `sessions` overview clean.
 
 **Architecture:** The indexer recurses into the `subagents/` subtree (excluding `journal.jsonl`) and captures `agentType` from each `agent-<id>.meta.json` sidecar into `file_registry`. The row-level views (`messages`, `tool_calls`, `tool_results`) gain four tag columns (`agent_id`, `is_sidechain`, `agent_type`, `workflow_id`); `session_id` stays the parent. The `sessions` view filters its counts to main-loop rows and adds a `subagent_count` signal. The Auto-sync mtime fast-path becomes a recursive max so new subagent files are detected without `--reindex`.

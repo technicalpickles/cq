@@ -19,7 +19,7 @@ trace viewer: duration bars, parallel lanes, zoom.
 
 `cq sessions --session <id> --timeline` already exists
 (`src/commands/sessions.rs:573`, `run_timeline`), shipped from
-`docs/superpowers/specs/2026-04-16-cli-ux-features-design.md` Feature 4. It
+`docs/specs/2026-04-16-cli-ux-features-design.md` Feature 4. It
 prints interleaved `call`/`result` rows ordered by timestamp:
 
 ```
