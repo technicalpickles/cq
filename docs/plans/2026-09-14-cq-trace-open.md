@@ -1,7 +1,5 @@
 # `cq trace --open` Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add `cq trace --open` (both `--format firefox-profiler` and `--format perfetto`) so the trace opens directly in a browser instead of requiring a manual save-and-drag-and-drop. Separately, fix `--format firefox-profiler`/`--format perfetto` so they never dump raw JSON onto an interactive terminal when `--open` isn't given.
 
 **Architecture:** A new `src/trace/open_browser.rs` module runs a tiny local HTTP server (via `tiny_http`) that serves the trace JSON with the right CORS header, and launches the OS browser (via the `open` crate) pointed at the hosted viewer's URL-loading scheme (`profiler.firefox.com/from-url/...` or `ui.perfetto.dev/#!/?url=...`). `firefox_profiler.rs` and `perfetto.rs` each gain a `to_json` function (replacing their existing `emit`) that builds the JSON as a `String` without printing it, used by both the `--open` path and the non-`--open` default. `commands/trace.rs` decides, per invocation, whether to serve-and-open, print to stdout (piped/redirected), or write to a deterministic tmp file (interactive terminal, no `--open`).

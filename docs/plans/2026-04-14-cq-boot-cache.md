@@ -1,7 +1,5 @@
 # cq Boot Cache Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Sub-second startup for common queries by persisting parsed session data and only re-parsing changed files.
 
 **Architecture:** Persistent DuckDB file at `~/.cache/cq/index.duckdb` with a `file_registry` table (mtime+size change detection, cwd for project paths) and a `raw_records` table (parsed JSON). Views stay as SQL views on top of the persisted data. A `--reindex` flag forces full rebuild.

@@ -1,7 +1,5 @@
 # cq UX Improvements Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Fix the four highest-impact UX issues in cq: silent 18s startup, encoded project paths, noisy first_user_message, and stderr/stdout separation.
 
 **Architecture:** All changes are localized. Startup feedback goes in `main.rs` and `db.rs`. Project path decoding is a SQL change in `views.rs`. Message noise filtering is a SQL WHERE clause addition in `views.rs`. stderr separation touches `main.rs` and `output.rs`.

@@ -1,7 +1,5 @@
 # Session bundle export (`cq bundle`) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Ship `cq bundle --session <id> [-o <path>]`, packaging one Claude session's raw transcript files (main JSONL, subagent JSONL, `.meta.json` sidecars, best-effort `persistedOutputPath` sidecars) into a self-contained zip with a `manifest.json`.
 
 **Architecture:** A DB-free core (`src/bundle.rs`) holds the pure logic — mapping a discovered file to its zip-internal path, finding a subagent's `.meta.json` sidecar, scanning a JSONL file for `persistedOutputPath` pointers, and writing the zip + manifest. A thin CLI layer (`src/commands/bundle.rs`) does the DB/filesystem plumbing: requiring `--session`, resolving the session's files via the existing `ClaudeProvider::discover_files`, pulling session metadata from the `sessions` view, and reporting the result. This mirrors the existing `trace.rs` (model) / `commands/trace.rs` (CLI) split.

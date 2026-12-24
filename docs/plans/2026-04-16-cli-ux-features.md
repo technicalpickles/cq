@@ -1,14 +1,12 @@
 # cq CLI UX Features Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add --wide (TTY-aware truncation), --fields on messages/sessions, --count-by aggregation, session --timeline, and align all existing error messages and help text to a consistent UX standard.
 
 **Architecture:** Each feature threads through the existing command pattern: main.rs parses args, commands build SQL + params, output renders. The --wide flag adds a boolean to the render pipeline. --fields and --count-by add query modes to existing commands. Timeline is a new query path in sessions.rs. A shared validation module handles field/column validation with consistent error messages.
 
 **Tech Stack:** Rust, clap 4 (derive), DuckDB, std::io::IsTerminal
 
-**Spec:** `docs/superpowers/specs/2026-04-16-cli-ux-features-design.md`
+**Spec:** `docs/specs/2026-04-16-cli-ux-features-design.md`
 **UX conventions:** `docs/cli-ux-conventions.md`
 
 ---

@@ -1,7 +1,5 @@
 # Message provenance columns (`prompt_origin`, `prompt_source`, `is_meta`) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add `prompt_origin`, `prompt_source`, `is_meta` columns to the `messages` view, sourced from fields Claude Code's JSONL already carries per-record (`origin.kind`, `promptSource`, `isMeta`) so `WHERE prompt_origin = 'human' AND NOT is_meta` becomes a plain SQL filter for genuinely-typed human turns.
 
 **Architecture:** Pure view-layer change, no cache/schema-version bump — `raw_records.json` already stores the full JSON per line. Three new `json_extract_string`/`json_extract` expressions get added, as module-level consts (mirroring `PROJECT_EXPR`, `AGENT_ID_EXPR`, etc.), to every SELECT that produces the `messages` view's column set. That's three sites in `src/views.rs`, all of which must stay column-aligned since they're combined with positional `UNION ALL`: `claude_messages_sql()` (both `string_msgs` and `array_msgs` branches), `codex_messages_sql()` (emits `NULL`/`false` literals — Codex has no equivalent fields, see design doc's Non-goals), and `empty_view_sql(View::Messages)` (emits the same literals for the no-files/no-providers case).

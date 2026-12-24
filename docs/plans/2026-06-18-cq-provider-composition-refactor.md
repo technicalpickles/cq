@@ -1,7 +1,5 @@
 # cq Provider-Composition Refactor (PR 1) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Refactor cq's view registration so the four SQL views (`messages`, `tool_calls`, `tool_results`, `sessions`) are composed from per-provider SQL contributions via `UNION ALL`, and add a `harness` column to the view contract — all with zero behavior change for the only current provider (Claude).
 
 **Architecture:** Today `db::setup_connection` hardcodes the indexer sync then calls `views::register_derived_views`, which builds the four views directly over the `raw_records` cache table. This PR introduces a `View` enum and two new `TranscriptProvider` trait methods — `prepare(&Connection) -> Result<bool>` (is this provider active?) and `contribute_view_sql(View) -> Option<String>` (a SELECT *body* for one view) — plus a `views::compose_views` composer that wraps each active provider's body in parens and `UNION ALL`s them into the final view. With Claude as the sole provider, every view is a single-contribution pass-through, so existing tests stay green. The new `harness` column is `'claude'` for all Claude rows. PR 2 (`OpenCodeProvider`, separate plan) plugs into this seam.

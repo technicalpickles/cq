@@ -1,14 +1,12 @@
 # DotSlash Release Support Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Publish a single-file DotSlash pointer (`cq`) on every GitHub release, alongside the existing platform tarballs, so `curl` + `chmod +x` + run works without picking a platform archive by hand.
 
 **Architecture:** Add a bare zstd-compressed binary per target (no tarball wrapper, no versioned directory) to the existing `build` matrix job in `.github/workflows/release.yml`, then add a new `dotslash` job (`needs: build`) that runs `facebook/dotslash-publish-release@v1` against a new `.github/workflows/dotslash-config.json` to generate and upload the `cq` pointer file to the same release.
 
 **Tech Stack:** GitHub Actions, `zstd` CLI, `facebook/dotslash-publish-release@v1`, `gh` CLI.
 
-**Spec:** `docs/superpowers/specs/2026-09-15-dotslash-support-design.md`
+**Spec:** `docs/specs/2026-09-15-dotslash-support-design.md`
 
 ---
 

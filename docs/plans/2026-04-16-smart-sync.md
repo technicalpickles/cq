@@ -1,7 +1,5 @@
 # Smart Sync Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Replace CQ's always-reindex behavior with smart sync: mtime-based change detection, file locking for write contention, and three sync modes (auto/force/skip).
 
 **Architecture:** Add a `SyncMode` enum and `SyncScope` enum that flow from CLI flags through `db::setup_connection()` into `indexer::sync()`. The indexer gains a fast-path mtime check against `last_sync_at` stored in `cache_meta`, and wraps writes in a file lock. When the lock is busy during auto-sync, the indexer skips the sync and returns a flag so the caller can report it.
