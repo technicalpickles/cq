@@ -3,7 +3,7 @@ use duckdb::OptionalExt;
 use duckdb::{Config, Connection};
 use std::path::Path;
 
-pub const SCHEMA_VERSION: i32 = 9;
+pub const SCHEMA_VERSION: i32 = 10;
 
 /// The `storage_version` tag DuckDB stamps on files this build creates; a
 /// cache with any other tag is recreated on open. Update it when a DuckDB bump

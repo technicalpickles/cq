@@ -445,6 +445,10 @@ fn max_mtime_recursive(dir: &Path) -> i64 {
 /// Parse JSONL files with DuckDB's read_json and insert into raw_records.
 /// Also extracts cwd and registers files in file_registry.
 ///
+/// `columns={json: 'JSON'}` keeps each record as written. Without it DuckDB
+/// guesses a STRUCT per file, and 1.5.6 guesses `timestamp` is a TIMESTAMP,
+/// which rewrites `2026-04-13T10:00:00.000Z` as `2026-04-13 10:00:00`.
+///
 /// `read_json(..., ignore_errors=true)` tolerates a line it can't parse (e.g.
 /// invalid JSON that a more lenient tool would accept, such as an unpaired
 /// UTF-16 surrogate escape) by emitting that row with a NULL value instead of
@@ -476,7 +480,7 @@ fn index_file(conn: &Connection, file: &Path, source_name: &str) -> Result<()> {
     conn.execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE _index_staging AS
              SELECT '{escaped}' AS source_file, CAST(json AS JSON) AS json
-             FROM read_json('{escaped}', format='newline_delimited', records=false, ignore_errors=true)"
+             FROM read_json('{escaped}', format='newline_delimited', records=false, columns={{json: 'JSON'}}, ignore_errors=true)"
         ))
         .with_context(|| format!("Failed to index {path_str}"))?;
 
