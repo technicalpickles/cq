@@ -97,16 +97,16 @@ fn build_file_list(files: &[PathBuf]) -> String {
     format!("[{}]", paths.join(", "))
 }
 
-/// Create the raw view that reads JSONL files with DuckDB's auto-schema inference.
+/// Create the raw view that reads JSONL files.
 ///
-/// DuckDB with `records=false` produces a `json` column typed as a STRUCT
-/// (with auto-inferred nested fields) plus a `filename` column (aliased to `source_file`).
+/// Each record is one `json` column of type JSON, matching what the indexer
+/// stores, plus a `filename` column (aliased to `source_file`).
 /// The JSON extension must be bundled (via the `json` cargo feature on duckdb).
 fn register_raw_view(conn: &Connection, file_list: &str) -> Result<()> {
     let sql = format!(
         "CREATE OR REPLACE VIEW raw_records AS
         SELECT json, filename AS source_file
-        FROM read_json({file_list}, format='newline_delimited', records=false, filename=true, union_by_name=true, ignore_errors=true)"
+        FROM read_json({file_list}, format='newline_delimited', records=false, columns={{json: 'JSON'}}, filename=true, union_by_name=true, ignore_errors=true)"
     );
     conn.execute_batch(&sql)
         .context("Failed to create raw_records view")?;
