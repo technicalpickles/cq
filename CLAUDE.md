@@ -48,6 +48,7 @@ commands/
   mod.rs          Shared arg validators (count-by, fields, context-window conflicts)
   sql.rs          Raw SQL passthrough (intentionally unparameterized)
   schema.rs       View schema docs + example queries (pure text, no DB needed)
+  plugin_hook.rs  Hidden `cq plugin-hook <event>`: the claude-plugin/ hooks (stdin JSON -> stdout text, no DB)
   trace.rs        `cq trace`: flag validation, then --json rows or one of the trace renderers
 bundle.rs         Core `cq bundle` logic: file -> zip-path mapping, meta.json sidecar lookup, persistedOutputPath scan, zip writing + manifest (docs/specs/2026-09-15-session-bundle-design.md)
 output.rs         Shared rendering: table (comfy-table) or JSON, accepts params

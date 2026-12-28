@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use cq::claude_provider::ClaudeProvider;
 use cq::codex_provider::CodexProvider;
 use cq::commands::{
-    bundle, hooks, messages, projects, schema, search, sessions, sql, tools, trace,
+    bundle, hooks, messages, plugin_hook, projects, schema, search, sessions, sql, tools, trace,
 };
 use cq::db;
 use cq::output::OutputFormat;
@@ -34,6 +34,12 @@ enum TraceFormat {
     Waterfall,
     Perfetto,
     FirefoxProfiler,
+}
+
+/// Which hook in `claude-plugin/` is calling `cq plugin-hook`.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum PluginHookEvent {
+    SessionStart,
 }
 
 #[derive(Parser)]
@@ -277,6 +283,13 @@ enum Command {
         #[arg(long)]
         examples: bool,
     },
+    /// Run a Claude Code plugin hook: reads the hook's JSON on stdin
+    #[command(hide = true)]
+    PluginHook {
+        /// Hook event to handle
+        #[arg(value_enum)]
+        event: PluginHookEvent,
+    },
 }
 
 fn main() {
@@ -318,6 +331,14 @@ fn run() -> Result<()> {
             eprintln!("Error: {e}");
             std::process::exit(1);
         }
+    }
+
+    // Plugin hooks run inside a session: no cache, sync or scope notices
+    if let Command::PluginHook { event } = &cli.command {
+        match event {
+            PluginHookEvent::SessionStart => plugin_hook::session_start(),
+        }
+        return Ok(());
     }
 
     // Schema command doesn't need a DB connection
@@ -650,7 +671,7 @@ fn run() -> Result<()> {
                 std::process::exit(1);
             }
         }
-        Command::Schema { .. } => unreachable!(),
+        Command::Schema { .. } | Command::PluginHook { .. } => unreachable!(),
     }
 
     Ok(())

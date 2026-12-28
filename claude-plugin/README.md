@@ -38,8 +38,9 @@ and `tool_results` views when the canned subcommands aren't enough.
 The plugin also adds a `SessionStart` hook for compaction. After Claude Code
 compacts a conversation, it gives Claude the `cq` commands that search what the
 summary dropped, scoped to that session (or to the one subagent that was
-compacted). The hook only prints those commands, and prints nothing if `cq` isn't
-on your PATH.
+compacted). The hook only prints those commands. It needs a `cq` release that has
+the `plugin-hook` subcommand: with an older `cq`, or none on your PATH, you get no
+pointer and no error.
 
 ## When it doesn't fire
 
@@ -59,7 +60,7 @@ an issue. The skill description can always use a tune.
 
 - `.claude-plugin/plugin.json`: manifest
 - `skills/cq/SKILL.md`: the skill that teaches Claude when and how to use cq
-- `hooks/`: the after-compaction pointer (`hooks.json` and `compact-pointer.sh`)
+- `hooks/hooks.json`: registers the after-compaction pointer, which `cq plugin-hook` prints
 
 ## Updating the skill
 

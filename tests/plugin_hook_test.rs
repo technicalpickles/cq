@@ -2,7 +2,7 @@
 //! Claude to run, so the tests run the hook the way hooks.json declares it and
 //! then run what it printed against the built binary.
 
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use tempfile::TempDir;
@@ -22,16 +22,6 @@ fn hooks_json() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// A PATH dir holding only what the hook may use: bash, and optionally cq.
-fn bin_dir(with_cq: bool) -> TempDir {
-    let dir = TempDir::new().unwrap();
-    symlink("/bin/bash", dir.path().join("bash")).unwrap();
-    if with_cq {
-        symlink(env!("CARGO_BIN_EXE_cq"), dir.path().join("cq")).unwrap();
-    }
-    dir
-}
-
 fn stdin_json(session_id: Option<&str>, agent_id: Option<&str>, source: &str) -> String {
     let mut input = serde_json::json!({
         "transcript_path": "/x.jsonl",
@@ -49,38 +39,49 @@ fn stdin_json(session_id: Option<&str>, agent_id: Option<&str>, source: &str) ->
     input.to_string()
 }
 
-/// Run the command from hooks.json with the plugin copied under a path that
-/// has a space in it, so an unquoted `${CLAUDE_PLUGIN_ROOT}` fails.
-fn run_hook(stdin: &str, with_cq: bool) -> Output {
-    let tmp = TempDir::new().unwrap();
-    let root = tmp.path().join("plugin root");
-    std::fs::create_dir_all(root.join("hooks")).unwrap();
-    std::fs::copy(
-        repo().join("claude-plugin/hooks/compact-pointer.sh"),
-        root.join("hooks/compact-pointer.sh"),
-    )
-    .unwrap();
+/// What `cq` resolves to on the hook's PATH.
+enum Cq {
+    Built,
+    Missing,
+    /// An install that predates `cq plugin-hook`: clap's usage error.
+    TooOld,
+}
 
+/// Run the command from hooks.json with nothing but `cq` on PATH.
+fn run_hook(stdin: &str, cq: Cq) -> Output {
+    let bin = TempDir::new().unwrap();
+    let path = bin.path().join("cq");
+    match cq {
+        Cq::Built => symlink(env!("CARGO_BIN_EXE_cq"), path).unwrap(),
+        Cq::Missing => {}
+        Cq::TooOld => {
+            std::fs::write(
+                &path,
+                "#!/bin/sh\necho \"error: unrecognized subcommand 'plugin-hook'\" >&2\nexit 2\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
     let command = hooks_json()["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap()
         .to_string();
-    let bin = bin_dir(with_cq);
     let mut child = Command::new("/bin/sh")
         .args(["-c", &command])
         .env("PATH", bin.path())
-        .env("CLAUDE_PLUGIN_ROOT", &root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    std::io::Write::write_all(&mut child.stdin.take().unwrap(), stdin.as_bytes()).unwrap();
+    // Without a cq to read it, the shell can exit before stdin is written.
+    let _ = std::io::Write::write_all(&mut child.stdin.take().unwrap(), stdin.as_bytes());
     child.wait_with_output().unwrap()
 }
 
-fn hook_stdout(stdin: &str, with_cq: bool) -> String {
-    let out = run_hook(stdin, with_cq);
+fn hook_stdout(stdin: &str, cq: Cq) -> String {
+    let out = run_hook(stdin, cq);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "hook failed: {stderr}");
     assert!(stderr.is_empty(), "hook wrote to stderr: {stderr}");
@@ -236,7 +237,7 @@ fn hook_is_registered_for_compaction_only() {
 
 #[test]
 fn main_commands_find_what_the_session_said_ran_and_got_back() {
-    let out = hook_stdout(&stdin_json(Some(SESSION), None, "compact"), true);
+    let out = hook_stdout(&stdin_json(Some(SESSION), None, "compact"), Cq::Built);
     let commands = printed_commands(&out);
     assert_eq!(commands.len(), 3, "{out}");
 
@@ -255,7 +256,10 @@ fn main_commands_find_what_the_session_said_ran_and_got_back() {
 
 #[test]
 fn subagent_commands_return_only_that_subagent() {
-    let out = hook_stdout(&stdin_json(Some(SESSION), Some(AGENT), "compact"), true);
+    let out = hook_stdout(
+        &stdin_json(Some(SESSION), Some(AGENT), "compact"),
+        Cq::Built,
+    );
     let commands = printed_commands(&out);
     assert_eq!(commands.len(), 3, "{out}");
 
@@ -277,18 +281,26 @@ fn subagent_commands_return_only_that_subagent() {
 fn an_agent_id_unsafe_for_sql_is_ignored() {
     let out = hook_stdout(
         &stdin_json(Some(SESSION), Some("x' OR '1'='1"), "compact"),
-        true,
+        Cq::Built,
     );
     assert_eq!(
         out,
-        hook_stdout(&stdin_json(Some(SESSION), None, "compact"), true)
+        hook_stdout(&stdin_json(Some(SESSION), None, "compact"), Cq::Built)
     );
 }
 
 #[test]
 fn silent_without_cq_on_path() {
     assert_eq!(
-        hook_stdout(&stdin_json(Some(SESSION), None, "compact"), false),
+        hook_stdout(&stdin_json(Some(SESSION), None, "compact"), Cq::Missing),
+        ""
+    );
+}
+
+#[test]
+fn silent_with_a_cq_that_rejects_the_subcommand() {
+    assert_eq!(
+        hook_stdout(&stdin_json(Some(SESSION), None, "compact"), Cq::TooOld),
         ""
     );
 }
@@ -296,7 +308,7 @@ fn silent_without_cq_on_path() {
 #[test]
 fn silent_without_a_usable_session_id() {
     for session_id in [None, Some(""), Some("not-a-uuid; rm -rf x")] {
-        let out = hook_stdout(&stdin_json(session_id, None, "compact"), true);
+        let out = hook_stdout(&stdin_json(session_id, None, "compact"), Cq::Built);
         assert_eq!(out, "", "{session_id:?}");
     }
 }
@@ -304,7 +316,7 @@ fn silent_without_a_usable_session_id() {
 #[test]
 fn silent_for_other_session_start_sources() {
     for source in ["startup", "resume", "clear"] {
-        let out = hook_stdout(&stdin_json(Some(SESSION), None, source), true);
+        let out = hook_stdout(&stdin_json(Some(SESSION), None, source), Cq::Built);
         assert_eq!(out, "", "{source}");
     }
 }

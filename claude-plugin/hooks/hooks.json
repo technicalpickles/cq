@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/compact-pointer.sh"
+            "command": "command -v cq >/dev/null 2>&1 && cq plugin-hook session-start 2>/dev/null || true"
           }
         ]
       }
