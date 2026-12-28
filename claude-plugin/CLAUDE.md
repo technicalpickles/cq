@@ -4,6 +4,20 @@ This directory is packaged and distributed as a Claude Code plugin (marketplace
 installs point here, not at the repo root). It has its own version, independent
 of the `cq` binary's version in `../Cargo.toml`.
 
+## Adding a plugin hook
+
+Hook logic lives in the binary, as `cq plugin-hook <event>`
+(`../src/commands/plugin_hook.rs`). `hooks/hooks.json` only guards and calls it:
+
+```
+command -v cq >/dev/null 2>&1 && cq plugin-hook <event> 2>/dev/null || true
+```
+
+The guard keeps a missing or older `cq` silent. Tests run the command from
+`hooks.json` (`../tests/plugin_hook_test.rs`).
+
+**Why:** the commands a hook prints then always match the installed binary.
+
 ## Bump the plugin version on every skill-file change
 
 Any commit that changes `skills/cq/SKILL.md` must also bump `version` in

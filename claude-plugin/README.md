@@ -35,6 +35,13 @@ Claude has the full cq subcommand and schema reference in the skill, so it
 can write `cq sql` queries against the `sessions`, `messages`, `tool_calls`,
 and `tool_results` views when the canned subcommands aren't enough.
 
+The plugin also adds a `SessionStart` hook for compaction. After Claude Code
+compacts a conversation, it gives Claude the `cq` commands that search what the
+summary dropped, scoped to that session (or to the one subagent that was
+compacted). The hook only prints those commands. It needs a `cq` release that has
+the `plugin-hook` subcommand: with an older `cq`, or none on your PATH, you get no
+pointer and no error.
+
 ## When it doesn't fire
 
 Sometimes the skill doesn't kick in on its own. The question might not match
@@ -53,6 +60,7 @@ an issue. The skill description can always use a tune.
 
 - `.claude-plugin/plugin.json`: manifest
 - `skills/cq/SKILL.md`: the skill that teaches Claude when and how to use cq
+- `hooks/hooks.json`: registers the after-compaction pointer, which `cq plugin-hook` prints
 
 ## Updating the skill
 

@@ -2,6 +2,7 @@ pub mod bundle;
 pub mod context;
 pub mod hooks;
 pub mod messages;
+pub mod plugin_hook;
 pub mod projects;
 pub mod schema;
 pub mod search;

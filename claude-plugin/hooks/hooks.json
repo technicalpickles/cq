@@ -1,0 +1,16 @@
+{
+  "description": "After a compaction, point Claude at cq to read back what the summary dropped.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v cq >/dev/null 2>&1 && cq plugin-hook session-start 2>/dev/null || true"
+          }
+        ]
+      }
+    ]
+  }
+}
