@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.0](https://github.com/technicalpickles/cq/compare/v0.11.2...v0.12.0) (2026-12-28)
+
+
+### Features
+
+* **plugin:** point the agent at cq after a compaction ([#99](https://github.com/technicalpickles/cq/issues/99)) ([a461be7](https://github.com/technicalpickles/cq/commit/a461be7ee0f23c08ea059b8bea00853cf3a4322c))
+
+
+### Bug Fixes
+
+* **deps:** clear the open Dependabot alerts ([#97](https://github.com/technicalpickles/cq/issues/97)) ([241eb0a](https://github.com/technicalpickles/cq/commit/241eb0a0523074cfee5b06e72c5cd0ec70abb8ee))
+
 ## [0.11.2](https://github.com/technicalpickles/cq/compare/v0.11.1...v0.11.2) (2026-11-13)
 
 
