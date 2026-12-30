@@ -57,6 +57,27 @@ const IS_META_EXPR: &str = "COALESCE(CAST(json_extract(json, '$.isMeta') AS BOOL
 const CODEX_RAW_RECORDS: &str = "(SELECT source_file, json FROM raw_records
         WHERE source_file IN (SELECT file_path FROM file_registry WHERE source = 'codex'))";
 
+/// The records in a relation that the materialized Codex bodies look up for rows
+/// built from *other* records: `session_meta` (session id, project) and
+/// `turn_context` (model). The indexer copies them into every batch of a large
+/// file, so a body that starts looking up another record type must add it here.
+/// `ordinal` is only read for `turn_context`, as in [`codex_messages_over`].
+pub fn codex_context_over(raw: &str) -> String {
+    format!(
+        "SELECT id, json_extract_string(json, '$.type') AS type,
+                CASE WHEN json_extract_string(json, '$.type') = 'turn_context'
+                     THEN TRY_CAST(json_extract(json, '$.ordinal') AS BIGINT) END AS ordinal
+         FROM {raw}
+         WHERE json_extract_string(json, '$.type') IN ('session_meta', 'turn_context')"
+    )
+}
+
+/// The `turn_context` that [`codex_messages_over`] picks for a whole file, from
+/// a table of [`codex_context_over`] rows. Ties go to the earliest record, which
+/// is what the body gets from reading the file in order.
+pub const CODEX_WINNING_TURN_CONTEXT: &str = "SELECT id FROM _index_context
+    WHERE type = 'turn_context' ORDER BY ordinal DESC, id LIMIT 1";
+
 /// Register all queryable views against the given JSONL transcript files.
 ///
 /// Creates six views:

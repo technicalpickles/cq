@@ -137,6 +137,9 @@ What to do about it:
   `CQ_DUCKDB_MEMORY_LIMIT`, default `4GB`; `auto` removes either cap). If a query
   fails with `Out of Memory Error`, cq prints the effective limits after the error:
   narrow the query first, or raise `CQ_DUCKDB_MEMORY_LIMIT` (for example `8GB`).
+  If the error says `Failed to index` or `Failed to materialize views for`, it
+  came from syncing a transcript before the query ran, so narrowing the query won't help.
+  Raise the limit, or pass `--no-reindex` to query what is already indexed.
 
 ## Working With cq
 
