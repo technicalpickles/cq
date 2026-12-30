@@ -861,3 +861,174 @@ fn failed_materialization_does_not_register_the_file() {
 
     assert!(view_count(&conn, "tool_results_rows") > 0);
 }
+
+const BIG_RECORDS: usize = 120;
+
+/// A 200KB payload that differs per record. 120 of them make a 24MB file whose
+/// records all land in one DuckDB vector, the shape that ran a real sync out of
+/// memory.
+fn big_payload(i: usize) -> String {
+    format!("{i:08}").repeat(25_000)
+}
+
+fn write_jsonl(path: &std::path::Path, records: impl IntoIterator<Item = serde_json::Value>) {
+    use std::io::Write;
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+    for record in records {
+        writeln!(out, "{record}").unwrap();
+    }
+    out.flush().unwrap();
+}
+
+/// Sync `dir` under `limit`, then lift the limit so the live bodies
+/// (which parse the whole file at once) can run for comparison.
+fn sync_under(
+    limit: &str,
+    conn: &duckdb::Connection,
+    cache: &TempDir,
+    source: &str,
+    dir: &TempDir,
+) {
+    conn.execute_batch(&format!("SET memory_limit = '{limit}'"))
+        .unwrap();
+    cq::indexer::sync_sources(
+        conn,
+        &[(source.to_string(), dir.path().to_path_buf())],
+        cq::db::SyncMode::Force,
+        cq::sync_scope::SyncScope::All,
+        cache.path(),
+    )
+    .unwrap();
+    conn.execute_batch("SET memory_limit = '16GB'").unwrap();
+}
+
+/// Whether `view` holds the same rows as its live body, by an order-independent
+/// hash. Runs the live body once, where [`view_diff_vs_live`] runs it twice,
+/// because parsing these files is slow in a debug build of DuckDB.
+fn matches_live(conn: &duckdb::Connection, view: &str, live: &str) -> bool {
+    conn.query_row(
+        &format!(
+            "SELECT (SELECT sum(hash(t)::HUGEINT) FROM {view} t)
+                  = (SELECT sum(hash(t)::HUGEINT) FROM ({live}) t)"
+        ),
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn huge_claude_transcript_syncs_under_the_memory_limit() {
+    use serde_json::json;
+    let cache = cache_dir();
+    let projects = TempDir::new().unwrap();
+    write_jsonl(
+        &projects.path().join("-Users-test-huge/huge.jsonl"),
+        (0..BIG_RECORDS).flat_map(|i| {
+            let base = |kind: &str| {
+                json!({"type": kind, "sessionId": "huge", "cwd": "/Users/test/huge",
+                       "uuid": format!("{kind}-{i}"), "timestamp": format!("t{i:04}")})
+            };
+            let mut call = base("assistant");
+            call["message"] = json!({"model": "m", "content": [
+                {"type": "text", "text": format!("reading {i}")},
+                {"type": "tool_use", "id": format!("tool-{i}"), "name": "Read", "input": {"n": i}}]});
+            let mut result = base("user");
+            result["message"] = json!({"content": [
+                {"type": "tool_result", "tool_use_id": format!("tool-{i}"), "content": big_payload(i)}]});
+            let mut hook = base("attachment");
+            hook["attachment"] = json!({"type": "hook_success", "hookEvent": "PostToolUse",
+                "hookName": "PostToolUse:Read", "content": format!("hook {i}")});
+            [call, result, hook]
+        }),
+    );
+    let conn = cq::cache::open(cache.path(), false).unwrap();
+    sync_under("800MB", &conn, &cache, "main", &projects);
+    compose_claude(&conn);
+
+    for (view, rows, live) in [
+        (
+            "messages",
+            2 * BIG_RECORDS,
+            cq::views::claude_messages_sql(),
+        ),
+        (
+            "tool_calls",
+            BIG_RECORDS,
+            cq::views::claude_tool_calls_sql(),
+        ),
+        (
+            "tool_results",
+            BIG_RECORDS,
+            cq::views::claude_tool_results_sql(),
+        ),
+        (
+            "hook_events",
+            BIG_RECORDS,
+            cq::views::claude_hook_events_sql(),
+        ),
+    ] {
+        assert_eq!(view_count(&conn, view), rows as i64, "{view}");
+        assert!(matches_live(&conn, view, &live), "{view}");
+    }
+}
+
+/// Codex rows take their session from `session_meta` and their model from the
+/// last `turn_context`, which can sit megabytes away from the row's own record.
+#[test]
+fn huge_codex_rollout_syncs_under_the_memory_limit() {
+    use serde_json::json;
+    let cache = cache_dir();
+    let sessions = TempDir::new().unwrap();
+    let context = |ordinal: usize, model: &str| json!({"type": "turn_context", "ordinal": ordinal, "payload": {"model": model}});
+    let item = |i: usize, payload: serde_json::Value| json!({"type": "response_item", "timestamp": format!("t{i:04}"), "payload": payload});
+    let turns = (0..BIG_RECORDS).flat_map(|i| {
+        [
+            item(
+                i,
+                json!({"type": "message", "id": format!("m{i}"), "role": "assistant",
+                "content": [{"type": "output_text", "text": format!("running {i}")}]}),
+            ),
+            item(
+                i,
+                json!({"type": "function_call", "id": format!("f{i}"),
+                "call_id": format!("c{i}"), "name": "exec", "arguments": "{}"}),
+            ),
+            item(
+                i,
+                json!({"type": "function_call_output",
+                "call_id": format!("c{i}"), "output": big_payload(i)}),
+            ),
+        ]
+    });
+    write_jsonl(
+        &sessions.path().join("2026/12/30/rollout-huge.jsonl"),
+        [
+            json!({"type": "session_meta", "payload": {"id": "huge", "cwd": "/Users/test/huge"}}),
+            context(1, "first-model"),
+        ]
+        .into_iter()
+        .chain(turns)
+        .chain([context(2, "last-model")]),
+    );
+    let conn = cq::cache::open(cache.path(), false).unwrap();
+    sync_under("500MB", &conn, &cache, "codex", &sessions);
+    let codex = cq::codex_provider::CodexProvider::with_sessions_dir(sessions.path().to_path_buf());
+    cq::views::compose_views(&conn, &[&codex]).unwrap();
+
+    for (view, live) in [
+        ("messages", cq::views::codex_messages_sql()),
+        ("tool_calls", cq::views::codex_tool_calls_sql()),
+        ("tool_results", cq::views::codex_tool_results_sql()),
+    ] {
+        assert_eq!(view_count(&conn, view), BIG_RECORDS as i64, "{view}");
+        assert!(matches_live(&conn, view, &live), "{view}");
+    }
+    let models: String = conn
+        .query_row("SELECT string_agg(DISTINCT model) FROM messages", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(models, "last-model");
+}
