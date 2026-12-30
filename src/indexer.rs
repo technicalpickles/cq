@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use duckdb::Connection;
+use duckdb::{Connection, OptionalExt};
 use fs2::FileExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -505,20 +505,16 @@ fn index_file(conn: &Connection, file: &Path, source_name: &str) -> Result<()> {
     )
     .with_context(|| format!("Failed to index {path_str}"))?;
 
-    let cwd: Option<String> = conn
-        .query_row(
-            "SELECT json_extract_string(json, '$.cwd')
-                 FROM _index_staging
-                 WHERE json_extract_string(json, '$.cwd') IS NOT NULL
-                 LIMIT 1",
-            [],
-            |r| r.get(0),
-        )
-        .ok();
+    let metadata = std::fs::metadata(file)?;
+    let batches = if metadata.len() <= PARSE_BATCH_BYTES as u64 {
+        vec![WHOLE_FILE]
+    } else {
+        staging_batches(conn)?
+    };
+    let cwd = find_cwd(conn, &batches).with_context(|| format!("Failed to index {path_str}"))?;
 
     let meta = read_agent_meta(file).unwrap_or_default();
 
-    let metadata = std::fs::metadata(file)?;
     let mtime_ns = metadata
         .modified()
         .ok()
@@ -545,13 +541,21 @@ fn index_file(conn: &Connection, file: &Path, source_name: &str) -> Result<()> {
         ],
     )?;
 
-    materialize_views(conn, &escaped, source_name)
+    materialize_views(conn, &batches, &escaped, source_name)
         .with_context(|| format!("Failed to materialize views for {path_str}"))?;
 
-    conn.execute_batch("DROP TABLE _index_staging")
+    conn.execute_batch("DROP TABLE _index_staging; DROP TABLE IF EXISTS _index_batch")
         .with_context(|| format!("Failed to index {path_str}"))?;
     Ok(())
 }
+
+/// Most JSON bytes any indexing step parses at once.
+///
+/// Every JSON function call in a query keeps its own parse of each record in
+/// the DuckDB vector (up to 2048 records) until the vector is done, and that
+/// memory cannot spill to disk. The materialized view bodies make dozens of
+/// calls, so they need many times the vector's bytes.
+const PARSE_BATCH_BYTES: i64 = 8 * 1024 * 1024;
 
 /// Fill the materialized tables (`messages_rows`, `tool_calls_rows`, ...) for
 /// the file in `_index_staging`, so queries read those views from tables
@@ -561,12 +565,129 @@ fn index_file(conn: &Connection, file: &Path, source_name: &str) -> Result<()> {
 /// indexed under the `codex` source. Changes to the bodies rebuild caches
 /// automatically (`views::materialized_sql_fingerprint`); changes to which
 /// bodies run here do not, so they need a `cache::SCHEMA_VERSION` bump.
-fn materialize_views(conn: &Connection, escaped_path: &str, source_name: &str) -> Result<()> {
+///
+/// A file over [`PARSE_BATCH_BYTES`] goes through in batches, which produce the
+/// same rows as one pass: a body's row depends only on its own record plus, for
+/// Codex, the context records copied into every batch.
+fn materialize_views(
+    conn: &Connection,
+    batches: &[RowidRange],
+    escaped_path: &str,
+    source_name: &str,
+) -> Result<()> {
+    if let [WHOLE_FILE] = batches {
+        return materialize_from(conn, "_index_staging", escaped_path, source_name);
+    }
+
+    conn.execute_batch(
+        "CREATE OR REPLACE TEMP TABLE _index_context (id BIGINT, type VARCHAR, ordinal BIGINT)",
+    )?;
+    if source_name == "codex" {
+        for range in batches {
+            let batch = load_batch(conn, range, "")?;
+            conn.execute_batch(&format!(
+                "INSERT INTO _index_context {}",
+                crate::views::codex_context_over(batch)
+            ))?;
+        }
+        // Long sessions have thousands of these, and only one is ever read.
+        conn.execute_batch(&format!(
+            "DELETE FROM _index_context WHERE type = 'turn_context' AND id <> ({})",
+            crate::views::CODEX_WINNING_TURN_CONTEXT
+        ))?;
+    }
+    for range in batches {
+        let batch = load_batch(conn, range, "OR rowid IN (SELECT id FROM _index_context)")?;
+        materialize_from(conn, batch, escaped_path, source_name)?;
+    }
+    conn.execute_batch("DROP TABLE _index_context")?;
+    Ok(())
+}
+
+/// Inclusive `_index_staging` rowids.
+type RowidRange = (i64, i64);
+
+/// The range for a file small enough to parse in one pass.
+const WHOLE_FILE: RowidRange = (0, i64::MAX);
+
+/// Split `_index_staging` into ranges of at most [`PARSE_BATCH_BYTES`] each. A
+/// larger record gets a range to itself.
+fn staging_batches(conn: &Connection) -> Result<Vec<RowidRange>> {
+    let mut stmt = conn.prepare("SELECT rowid, strlen(json) FROM _index_staging ORDER BY rowid")?;
+    let mut rows = stmt.query([])?;
+    let mut batches: Vec<RowidRange> = Vec::new();
+    let mut batch_bytes = 0;
+    while let Some(row) = rows.next()? {
+        let (id, bytes): (i64, i64) = (row.get(0)?, row.get(1)?);
+        match batches.last_mut() {
+            Some((_, last)) if batch_bytes + bytes <= PARSE_BATCH_BYTES => {
+                *last = id;
+                batch_bytes += bytes;
+            }
+            _ => {
+                batches.push((id, id));
+                batch_bytes = bytes;
+            }
+        }
+    }
+    Ok(batches)
+}
+
+/// Copy one range of `_index_staging`, plus any rows `or_clause` adds, into
+/// `_index_batch` in file order, and return the table to read. A table rather than a filter in
+/// the parsing query, so DuckDB cannot evaluate the JSON functions on rows
+/// outside the range. [`WHOLE_FILE`] skips the copy: it would cost every small
+/// transcript several milliseconds.
+fn load_batch(conn: &Connection, range: &RowidRange, or_clause: &str) -> Result<&'static str> {
+    if *range == WHOLE_FILE {
+        return Ok("_index_staging");
+    }
+    let (first, last) = range;
+    conn.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE _index_batch AS
+         SELECT rowid AS id, source_file, json FROM _index_staging
+         WHERE rowid BETWEEN {first} AND {last} {or_clause}
+         ORDER BY rowid"
+    ))
+    .context("Failed to load an indexing batch")?;
+    Ok("_index_batch")
+}
+
+/// The first `cwd` recorded in the staged file.
+fn find_cwd(conn: &Connection, batches: &[RowidRange]) -> Result<Option<String>> {
+    for range in batches {
+        let batch = load_batch(conn, range, "")?;
+        let cwd = conn
+            .query_row(
+                &format!(
+                    "SELECT json_extract_string(json, '$.cwd')
+                     FROM {batch}
+                     WHERE json_extract_string(json, '$.cwd') IS NOT NULL
+                     LIMIT 1"
+                ),
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if cwd.is_some() {
+            return Ok(cwd);
+        }
+    }
+    Ok(None)
+}
+
+/// Run every materialized view body over the records in `records`.
+fn materialize_from(
+    conn: &Connection,
+    records: &str,
+    escaped_path: &str,
+    source_name: &str,
+) -> Result<()> {
     for view in crate::views::MATERIALIZED_VIEWS {
         let table = crate::views::materialized_table(view).expect("materialized view");
-        let mut bodies = vec![crate::views::claude_view_over(view, "_index_staging")];
+        let mut bodies = vec![crate::views::claude_view_over(view, records)];
         if source_name == "codex" {
-            bodies.push(crate::views::codex_view_over(view, "_index_staging"));
+            bodies.push(crate::views::codex_view_over(view, records));
         }
         for body in bodies.into_iter().flatten() {
             conn.execute_batch(&format!(

@@ -1032,3 +1032,53 @@ fn huge_codex_rollout_syncs_under_the_memory_limit() {
         .unwrap();
     assert_eq!(models, "last-model");
 }
+
+/// Without an `ordinal`, every `turn_context` ties and the first in the file
+/// wins, so batches must keep file order. DuckDB only reorders the rows past
+/// one 2048-record vector, hence the record count.
+#[test]
+fn batched_codex_rollout_keeps_the_first_model_when_ordinals_tie() {
+    use serde_json::json;
+    let cache = cache_dir();
+    let sessions = TempDir::new().unwrap();
+    let item = |payload: serde_json::Value| json!({"type": "response_item", "payload": payload});
+    let turns = (0..30).flat_map(|turn| {
+        let model = if turn < 15 {
+            "first-model"
+        } else {
+            "last-model"
+        };
+        let head = [
+            json!({"type": "turn_context", "payload": {"model": model}}),
+            item(
+                json!({"type": "message", "id": format!("m{turn}"), "role": "user",
+                "content": [{"type": "input_text", "text": "go"}]}),
+            ),
+        ];
+        let outputs = (0..150).map(move |i| {
+            item(
+                json!({"type": "function_call_output", "call_id": format!("c{turn}-{i}"),
+                "output": "x".repeat(4_000)}),
+            )
+        });
+        head.into_iter().chain(outputs)
+    });
+    write_jsonl(
+        &sessions.path().join("2026/12/30/rollout-switch.jsonl"),
+        std::iter::once(
+            json!({"type": "session_meta", "payload": {"id": "switch", "cwd": "/Users/test/x"}}),
+        )
+        .chain(turns),
+    );
+    let conn = cq::cache::open(cache.path(), false).unwrap();
+    sync_under("4GB", &conn, &cache, "codex", &sessions);
+
+    let models: String = conn
+        .query_row(
+            "SELECT string_agg(DISTINCT model) || ' x' || count(*) FROM messages_rows",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(models, "first-model x30");
+}

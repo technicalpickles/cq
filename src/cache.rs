@@ -206,10 +206,19 @@ fn out_of_memory_hint_for(error: &str, limits: &ResourceLimits) -> Option<String
     if !error.contains("Out of Memory Error") || limits.memory_limit.is_none() {
         return None;
     }
+    // The sync runs before the query, so its failures need different advice:
+    // no change to the query can avoid them.
+    let sync_advice =
+        if error.contains("Failed to materialize views for") || error.contains("Failed to index") {
+            " This happened while indexing a transcript, before your query ran, so narrowing the \
+         query won't help. --no-reindex queries what is already indexed."
+        } else {
+            ""
+        };
     Some(format!(
         "Hint: cq limits DuckDB to {}. Raise it with CQ_DUCKDB_MEMORY_LIMIT (for example 8GB), \
          or set it to '{AUTO}' to remove the cap. If the disk holding the cache is nearly full, \
-         free some space: DuckDB spills past the limit there.",
+         free some space: DuckDB spills past the limit there.{sync_advice}",
         limits.describe()
     ))
 }
@@ -567,6 +576,23 @@ mod tests {
         assert!(hint.contains("threads=6, memory_limit=4GB"), "{hint}");
         assert!(hint.contains("CQ_DUCKDB_MEMORY_LIMIT"), "{hint}");
         assert!(hint.contains("disk"), "{hint}");
+    }
+
+    #[test]
+    fn out_of_memory_hint_for_a_failed_sync_offers_no_reindex() {
+        let l = limits(None, None, 12).unwrap();
+        let sync = "Failed to materialize views for x.jsonl\n0: Out of Memory Error: failed";
+        let hint = out_of_memory_hint_for(sync, &l).unwrap();
+        assert!(hint.contains("--no-reindex"), "{hint}");
+        assert!(hint.contains("CQ_DUCKDB_MEMORY_LIMIT"), "{hint}");
+
+        let query = out_of_memory_hint_for("Out of Memory Error: failed", &l).unwrap();
+        assert!(!query.contains("--no-reindex"), "{query}");
+
+        // `cq search` builds its index after the sync, and needs that index.
+        let search = "Failed to materialize messages for full-text search: Out of Memory Error";
+        let hint = out_of_memory_hint_for(search, &l).unwrap();
+        assert!(!hint.contains("--no-reindex"), "{hint}");
     }
 
     #[test]
