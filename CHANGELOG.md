@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/technicalpickles/cq/compare/v0.12.0...v0.12.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* index huge transcripts within the default memory limit ([#100](https://github.com/technicalpickles/cq/issues/100)) ([01a885e](https://github.com/technicalpickles/cq/commit/01a885e1f1ba9a85b7129267571b2223efb604de))
+
 ## [0.12.0](https://github.com/technicalpickles/cq/compare/v0.11.2...v0.12.0) (2026-12-28)
 
 
