@@ -3,109 +3,87 @@ name: run-cq
 description: Build, run, test, and smoke-drive cq — the SQL-over-Claude-Code-transcripts CLI (Rust + DuckDB). Use when asked to build cq, run it, try a subcommand, verify a change works end-to-end, or run its tests.
 ---
 
-`cq` is a Rust CLI that indexes Claude Code JSONL session transcripts into a
-DuckDB cache and queries them with SQL. No server, no UI — you drive it by
-running subcommands and checking output + exit codes.
-
-**Agent path:** run `.claude/skills/run-cq/smoke.sh` — it builds the release
-binary if missing, then exercises every subcommand against an isolated cache and
-asserts exit codes (including the error path). All paths below are relative to
-the repo root.
-
-Verified on macOS (Darwin, arm64). Linux is a first-class target too (CI ships
-Linux x86_64 + arm64 builds), but the commands below were run on macOS.
+`cq` is a Rust CLI that indexes Claude Code and Codex JSONL transcripts into a
+DuckDB cache and queries them with SQL. You drive it by running subcommands and
+checking output and exit codes. All paths below are relative to the repo root.
 
 ## Prerequisites
 
-- **Rust toolchain** (`cargo`, `rustc`). Verified with 1.96.
-- **A C++ compiler.** The `duckdb` crate is pinned with the `bundled` feature, so
-  it compiles DuckDB from C++ source on first build. macOS: Xcode Command Line
-  Tools (`xcode-select --install`) provide `clang`. Ubuntu: `sudo apt-get install -y build-essential`.
-
-No system DuckDB, no other services. The tool reads `~/.claude/projects/` (or
-`$CQ_PROJECTS_DIR`) and writes a cache at `~/.cache/cq/index.duckdb` (or
-`$CQ_CACHE_DIR`).
+- **Rust toolchain** (`cargo`, `rustc`).
+- **A C++ compiler.** The `duckdb` crate compiles DuckDB from source. macOS:
+  `xcode-select --install`. Ubuntu: `sudo apt-get install -y build-essential`.
 
 ## Build
 
 ```bash
 cargo build --release
-# → target/release/cq  (first build ~4 min: DuckDB compiles from source; later builds are seconds)
 ./target/release/cq --version
-# → cq <version from Cargo.toml>
 ```
+
+The first build takes about 4 minutes because of DuckDB; later ones take
+seconds. If it sits on `libduckdb-sys`, it's compiling, not stuck. Debug builds
+(`cargo run`, `cargo test`) compile their own copy.
 
 ## Run (agent path)
 
-The smoke driver is the fastest way to confirm a working binary. It uses an
-isolated `CQ_CACHE_DIR` under `$TMPDIR`, so it never touches your real cache:
-
 ```bash
 .claude/skills/run-cq/smoke.sh
-# builds if needed, then:
-#   ok   version (exit 0)
-#   ok   tools summary (exit 0)
-#   ...
-#   ok   error: bad --count-by (exit 1)
-#   ALL CHECKS PASSED
 ```
 
-Exit 0 = every check passed. It drives: `--version`, `--help`, `tools`,
-`sessions`, `messages`, `projects`, `sql`, `schema --examples`, `--json`
-output, and one deliberate error case that must exit 1.
+It builds, then runs every subcommand against `tests/fixtures/` with a
+throwaway cache, checking exit codes and output. It ends with
+`ALL CHECKS PASSED` and exits 0, or prints the output of whatever failed. Your
+real transcripts and cache aren't involved. The `search` check downloads
+DuckDB's `fts` extension, so it needs network.
 
-To poke it by hand (these all ran clean on real session data):
+To try something by hand against fixtures, set the same overrides:
 
 ```bash
-BIN=./target/release/cq
-$BIN tools --all --limit 10                          # bar-chart summary of tool usage
-$BIN sessions --all --limit 3                        # recent sessions
-$BIN sql "SELECT COUNT(*) AS n FROM messages"        # raw SQL over the six views
-$BIN schema --examples                               # view schema + example queries (no DB needed)
-$BIN sessions --all --limit 1 --json                 # machine-readable output
+SCRATCH=$(mktemp -d)
+export CQ_CACHE_DIR="$SCRATCH/cache" CQ_PROJECTS_DIR="$SCRATCH/projects"
+export CQ_CODEX_SESSIONS_DIR="$SCRATCH/codex" CENV_BASE="$SCRATCH/no-cenv"
+mkdir -p "$CQ_PROJECTS_DIR/-Users-test-myproject"
+cp -R tests/fixtures/a1b2c3d4* "$CQ_PROJECTS_DIR/-Users-test-myproject/"
+./target/release/cq tools --all
+./target/release/cq sql "SELECT COUNT(*) AS n FROM messages"
+./target/release/cq trace --session a1b2c3d4-0000-4000-8000-000000000001
 ```
 
-`--all` disables auto-scoping to the current directory. Without it, queries scope
-to the project matching your cwd (from the repo root you'll get cq's own
-sessions, which may be sparse).
+Exports don't carry over between separate shell calls. Run the block as one
+script, or later commands will index your real transcripts.
 
-## Run (human path)
+## Run (real transcripts)
 
-Same binary, no wrapper: `cargo run -- <subcommand>`, e.g.
-`cargo run -- tools --limit 5`. See `README.md` and `docs/` for the tour.
+```bash
+cargo run --release -- tools --all --limit 5
+```
+
+A binary under `target/` keeps its own cache for each checkout, under `dev/` in
+cq's cache directory, so it won't rebuild the one your installed `cq` uses. The
+first run indexes your whole history into it, which can take minutes and
+gigabytes. Delete that directory when you're done with the checkout.
+
+The output is real session content, so keep it out of commits and PRs.
 
 ## Test
 
 ```bash
 cargo test
-# → lib, cache, integration, and views suites; all should pass.
 ```
 
-Fixtures are handcrafted JSONL under `tests/fixtures/`; tests don't need your
-real `~/.claude/projects/` data.
+Tests use fixtures, not your real transcripts.
 
 ## Gotchas
 
-- **`--all` matters for a visible result.** cq defaults to auto-scoping to the
-  current directory's project. Run from the repo root without `--all` and you
-  only see cq's own sessions. Use `--all` (or `--project <name>`) to see
-  everything. An over-scoped query prints `No results.` plus an `Active filters:`
-  hint — that's exit 0, not a failure.
-- **First build is slow, and it's the C++, not your code.** `bundled` DuckDB
-  compiles from source (~4 min). If a build hangs on `libduckdb-sys`, it's
-  compiling, not stuck.
-- **`--reindex` waits for the file lock; `--no-reindex` skips sync entirely.**
-  Default (`Auto`) does an mtime fast-path and skips if the lock is busy, so a
-  concurrent cq won't block you — you just read slightly stale data.
-- **Writing under `.claude/skills/` may hit a sandbox deny rule.** If you edit
-  this skill or `smoke.sh` and the write is refused, that's the tool sandbox, not
-  a permissions bug — `.claude/skills` is on the deny list. Manage with `/sandbox`.
-
-## Troubleshooting
-
-- **`Error: Unknown count-by column '<x>' for tools` (exit 1)** — expected for an
-  invalid `--count-by`. Valid columns: `name`, `session`, `project`. The smoke
-  driver relies on this exiting non-zero.
-- **Fresh/empty `CQ_CACHE_DIR`** — first run prints `Synced N new files` and
-  builds `index.duckdb` + `index.lock` from scratch (a couple seconds for ~500
-  files). Not an error.
+- **Results are scoped by default** to the current directory's project when it
+  has sessions, the active harness and the active Claude source. Use `--all` to
+  see everything. A query that matches nothing prints `No results.` and exits 0.
+- **`--session` needs the full UUID.** The table output shows only the first
+  eight characters; `cq sessions --json` prints the whole id.
+- **`cq search` can lag up to five minutes** behind new transcripts, and says so
+  on stderr. Pass `--reindex` when you're testing a change to indexing.
+- **`cq trace --open` blocks until Ctrl-C** and opens a browser. Use
+  `--format perfetto > trace.json` from an agent.
+- **`--no-reindex` skips sync**, and `--reindex` waits for the index lock. The
+  default skips sync if another `cq` holds the lock, so data can be slightly
+  stale.
