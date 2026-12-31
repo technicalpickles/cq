@@ -110,6 +110,15 @@ When you change behavior, the matching docs need to move with it. `docs/cli-ux-c
 cargo test              # all tests (unit + integration + view tests)
 ```
 
+A PR can't merge until CI passes these too, so run them before pushing:
+
+```bash
+cargo clippy --locked --all-targets -- -D warnings
+cargo fmt --check
+```
+
+CI also checks that the PR title is a [Conventional Commit](https://www.conventionalcommits.org/), like `fix: expand session prefixes`. PRs are squash-merged, and release-please reads that title to decide on a release. `.github/workflows/pr-title.yml` lists the allowed types. That check isn't required, so GitHub will let you merge a bad title. Fix it first, or the change gets no release.
+
 - `tests/views_test.rs`: View SQL correctness against fixture JSONL files
 - `tests/integration_test.rs`: End-to-end CLI tests with `assert_cmd`
 - `tests/cache_test.rs`: Cache open / schema-version / rebuild behavior
