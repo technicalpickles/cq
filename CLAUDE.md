@@ -2,7 +2,7 @@
 
 CLI tool for querying Claude Code session transcripts with SQL. Rust + DuckDB.
 
-Reads Claude Code's JSONL session files from `~/.claude/projects/` (and Codex rollout transcripts when present), indexes them into a persistent DuckDB cache at `~/.cache/cq/index.duckdb` (or `$CQ_CACHE_DIR` if set), and exposes six SQL views: `sessions`, `messages`, `tool_calls`, `tool_results`, `hook_events`, `agents`. Sync is incremental: files are re-parsed only when their mtime or size changes.
+Reads Claude Code's JSONL session files from `~/.claude/projects/` (and Codex rollout transcripts when present), indexes them into a persistent DuckDB cache, `index.duckdb` in `~/Library/Caches/cq/` on macOS or `~/.cache/cq/` on Linux (or `$CQ_CACHE_DIR` if set), and exposes six SQL views: `sessions`, `messages`, `tool_calls`, `tool_results`, `hook_events`, `agents`. Sync is incremental: files are re-parsed only when their mtime or size changes.
 
 The input format is not ours and is not a documented contract. Before you write anything that reads or reasons about transcripts, read `docs/session-storage.md`: it covers the on-disk layout, which record types actually show up, and the places the format will surprise you.
 
@@ -61,7 +61,7 @@ trace/
 style.rs          Terminal styling helpers (colors, dim/bold, TTY detection)
 views.rs          Per-provider view SQL (Claude bodies over raw_records) + the composer that UNION ALLs active providers' contributions into the six views; every row carries a `source` column (within-Claude root name) and a `harness` column (`'claude'` or `'codex'`)
 db.rs             Orchestrates cache open + indexer sync, registers views, returns DbSetup
-cache.rs          Persistent DuckDB cache at ~/.cache/cq/index.duckdb (per-checkout under dev/ for target/ builds); schema + storage-format versioning, recreate-on-rebuild
+cache.rs          Persistent DuckDB cache, index.duckdb in ~/Library/Caches/cq/ (macOS) or ~/.cache/cq/ (Linux) (per-checkout under dev/ for target/ builds); schema + storage-format versioning, recreate-on-rebuild
 full_text.rs      Alternating physical message snapshots + DuckDB FTS index lifecycle, atomic generation swap, staleness reporting
 indexer.rs        Incremental sync: file_registry + recursive mtime fast-path, fs2 file lock; recurses into <session>/subagents/** and captures agentType from meta.json
 sync_scope.rs     SyncScope: narrows which files the indexer touches (derived from --project etc.)

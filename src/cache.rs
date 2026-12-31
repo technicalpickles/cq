@@ -267,7 +267,8 @@ pub fn storage_version(conn: &Connection) -> Result<Option<String>> {
 }
 
 /// Determine the cache directory path.
-/// Uses CQ_CACHE_DIR env var if set, otherwise ~/.cache/cq. A dev build (a
+/// Uses CQ_CACHE_DIR env var if set, otherwise `cq` in the platform's cache
+/// directory: ~/Library/Caches/cq on macOS, ~/.cache/cq on Linux. A dev build (a
 /// binary under a cargo checkout's `target/`) gets its own subdirectory, see
 /// [`dev_cache_subdir`].
 pub fn cache_dir() -> Result<std::path::PathBuf> {
