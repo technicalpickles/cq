@@ -126,7 +126,7 @@ every search, `1h` is lazier), and `--no-reindex` to skip the refresh entirely.
 | Flag | Short | Description |
 |------|-------|-------------|
 | `--project <name>` | `-p` | Scope to a project (substring match) |
-| `--session <id>` | `-s` | Scope to a session (UUID prefix match) |
+| `--session <id>` | `-s` | Scope to a session (UUID prefix match, errors if it fits more than one) |
 | `--since <duration>` | | Time filter: `7d`, `24h`, `30m` |
 | `--all` | | Remove inferred current-context scope (project, source, harness) |
 | `--harness <name>` | | Target one harness (`claude` or `codex`; cannot combine with `--source`) |

@@ -68,7 +68,7 @@ sync_scope.rs     SyncScope: narrows which files the indexer touches (derived fr
 provider.rs       TranscriptProvider trait
 claude_provider.rs  ClaudeProvider: recursively discovers JSONL files (incl. subagents) from ~/.claude/projects/
 codex_provider.rs   CodexProvider: Codex rollout JSONL under $CODEX_HOME/sessions (default ~/.codex/sessions, override CQ_CODEX_SESSIONS_DIR); active only when that dir exists
-scope.rs          QueryScope: --project, --session, --since parsing
+scope.rs          QueryScope: --project, --session, --since parsing; expands a --session prefix to the full id
 source.rs         Source: named transcript roots (`main` + discovered cenv envs); backs --source
 ```
 
@@ -88,6 +88,7 @@ CQ is a query tool, not a monitoring tool. Built-in commands infer current-conte
 - **stderr for progress, stdout for data.** "Scanned N files" and "No results." go to stderr so piped output stays clean.
 - **Project paths come from the registry, not the directory name.** `PROJECT_EXPR` in `views.rs` prefers the `cwd` captured at index time and only falls back to decoding the encoded directory name. The encoding is lossy (it eats dots as well as slashes), so the fallback is wrong for any path containing a dot or a hyphen. See `docs/session-storage.md`.
 - **ILIKE for project filtering.** `--project` does substring match, not exact.
+- **`--session` prefixes resolve once, in `main.rs`.** `scope::resolve_session` expands a prefix to the full ID after sync, so commands filter on `session_id = ?`. Matches in the current scope win over the rest of the index, and several matches is an error.
 - **`advisor()` calls use server-side content blocks, not `tool_use`/`tool_result`.** `claude_tool_calls_sql`/`claude_tool_results_sql` in `views.rs` special-case them so they surface as `name = 'advisor'`. The block shapes and why the result isn't where you'd expect are in `docs/session-storage.md`.
 
 ## Keeping docs in sync

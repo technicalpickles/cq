@@ -85,6 +85,12 @@ Hint: Run 'cq sessions' to find session IDs
 ```
 
 ```
+Error: Session prefix 'a1b2' matches 2 sessions
+Matching sessions: a1b2c3d4-0000-4000-8000-000000000001, a1b2ffff-0000-4000-8000-000000000002
+Hint: Use more characters, or the full session ID
+```
+
+```
 Error: --count-by and --fields cannot be used together
 --count-by aggregates rows into counts; --fields selects columns from detail rows
 ```
