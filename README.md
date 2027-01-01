@@ -63,7 +63,7 @@ total_sessions  used_skill  bypassed
 
 **TITLE CARD:** SQL for your AI coding sessions.
 
-cq indexes Claude Code and Codex JSONL session transcripts into a local [DuckDB](https://duckdb.org/) cache at `~/.cache/cq/` and gives you SQL views to query against. Incremental sync keeps it fresh on each run, so you only pay the full-parse cost once. Built-in commands handle the common stuff, and `cq sql` lets you run whatever you want.
+cq indexes Claude Code and Codex JSONL session transcripts into a local [DuckDB](https://duckdb.org/) cache (`~/Library/Caches/cq/` on macOS, `~/.cache/cq/` on Linux) and gives you SQL views to query against. Incremental sync keeps it fresh on each run, so you only pay the full-parse cost once. Built-in commands handle the common stuff, and `cq sql` lets you run whatever you want.
 
 ## Install
 
@@ -126,7 +126,7 @@ every search, `1h` is lazier), and `--no-reindex` to skip the refresh entirely.
 | Flag | Short | Description |
 |------|-------|-------------|
 | `--project <name>` | `-p` | Scope to a project (substring match) |
-| `--session <id>` | `-s` | Scope to a session (UUID prefix match) |
+| `--session <id>` | `-s` | Scope to a session (UUID prefix match, errors if it fits more than one) |
 | `--since <duration>` | | Time filter: `7d`, `24h`, `30m` |
 | `--all` | | Remove inferred current-context scope (project, source, harness) |
 | `--harness <name>` | | Target one harness (`claude` or `codex`; cannot combine with `--source`) |

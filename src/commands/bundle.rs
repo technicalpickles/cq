@@ -10,8 +10,8 @@ use duckdb::Connection;
 use std::path::Path;
 
 /// `scope.session` must already be the full resolved session id -- `main.rs`
-/// requires `--session` and validates its UUID shape before any command runs,
-/// same precondition `cq trace` relies on.
+/// requires `--session` and expands a prefix to the full id before any command
+/// runs, same precondition `cq trace` relies on.
 pub fn run(
     conn: &Connection,
     provider: &ClaudeProvider,

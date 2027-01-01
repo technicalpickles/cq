@@ -24,7 +24,7 @@ user_invocable: true
 ## Global Flags
 
 - `--project <NAME>` - Substring match on project name
-- `--session <ID>` - Session ID (full UUID required, validates format)
+- `--session <ID>` - Session ID, or the start of one (errors and lists the matches if it fits more than one session)
 - `--source <NAME>` - Scope to a named source (`main`, or a cenv env name); use `--all` to span every source. Every row carries a `source` column.
 - `--harness <NAME>` - Scope to `claude` or `codex`; cannot combine with `--source`. cq automatically selects `codex` in Codex and `claude` everywhere else unless `--all` is set.
 - `--all` - Remove inferred current-context scope (project, source, and harness)

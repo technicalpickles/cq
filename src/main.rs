@@ -327,7 +327,7 @@ fn run() -> Result<()> {
 
     // Validate --session format before doing any work
     if let Some(ref session) = cli.session {
-        if let Err(e) = cq::scope::validate_session_id(session) {
+        if let Err(e) = cq::scope::validate_session_prefix(session) {
             eprintln!("Error: {e}");
             std::process::exit(1);
         }
@@ -422,7 +422,7 @@ fn run() -> Result<()> {
         }
     }
 
-    let scope = QueryScope::new(project, cli.session, cli.since)
+    let mut scope = QueryScope::new(project, cli.session, cli.since)
         .with_source(source)
         .with_harness(harness);
 
@@ -488,6 +488,19 @@ fn run() -> Result<()> {
     }
 
     let conn = db_setup.conn;
+
+    // `cq sql` and `cq projects` ignore --session, so there's nothing to resolve
+    if !is_sql_cmd && !is_projects_cmd {
+        if let Some(session) = scope.session.take() {
+            match cq::scope::resolve_session(&conn, &scope, &session) {
+                Ok(id) => scope.session = Some(id),
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
 
     match cli.command {
         Command::Search {

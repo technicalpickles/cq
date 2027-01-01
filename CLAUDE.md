@@ -2,7 +2,7 @@
 
 CLI tool for querying Claude Code session transcripts with SQL. Rust + DuckDB.
 
-Reads Claude Code's JSONL session files from `~/.claude/projects/` (and Codex rollout transcripts when present), indexes them into a persistent DuckDB cache at `~/.cache/cq/index.duckdb` (or `$CQ_CACHE_DIR` if set), and exposes six SQL views: `sessions`, `messages`, `tool_calls`, `tool_results`, `hook_events`, `agents`. Sync is incremental: files are re-parsed only when their mtime or size changes.
+Reads Claude Code's JSONL session files from `~/.claude/projects/` (and Codex rollout transcripts when present), indexes them into a persistent DuckDB cache, `index.duckdb` in `~/Library/Caches/cq/` on macOS or `~/.cache/cq/` on Linux (or `$CQ_CACHE_DIR` if set), and exposes six SQL views: `sessions`, `messages`, `tool_calls`, `tool_results`, `hook_events`, `agents`. Sync is incremental: files are re-parsed only when their mtime or size changes.
 
 The input format is not ours and is not a documented contract. Before you write anything that reads or reasons about transcripts, read `docs/session-storage.md`: it covers the on-disk layout, which record types actually show up, and the places the format will surprise you.
 
@@ -61,14 +61,14 @@ trace/
 style.rs          Terminal styling helpers (colors, dim/bold, TTY detection)
 views.rs          Per-provider view SQL (Claude bodies over raw_records) + the composer that UNION ALLs active providers' contributions into the six views; every row carries a `source` column (within-Claude root name) and a `harness` column (`'claude'` or `'codex'`)
 db.rs             Orchestrates cache open + indexer sync, registers views, returns DbSetup
-cache.rs          Persistent DuckDB cache at ~/.cache/cq/index.duckdb (per-checkout under dev/ for target/ builds); schema + storage-format versioning, recreate-on-rebuild
+cache.rs          Persistent DuckDB cache, index.duckdb in ~/Library/Caches/cq/ (macOS) or ~/.cache/cq/ (Linux) (per-checkout under dev/ for target/ builds); schema + storage-format versioning, recreate-on-rebuild
 full_text.rs      Alternating physical message snapshots + DuckDB FTS index lifecycle, atomic generation swap, staleness reporting
 indexer.rs        Incremental sync: file_registry + recursive mtime fast-path, fs2 file lock; recurses into <session>/subagents/** and captures agentType from meta.json
 sync_scope.rs     SyncScope: narrows which files the indexer touches (derived from --project etc.)
 provider.rs       TranscriptProvider trait
 claude_provider.rs  ClaudeProvider: recursively discovers JSONL files (incl. subagents) from ~/.claude/projects/
 codex_provider.rs   CodexProvider: Codex rollout JSONL under $CODEX_HOME/sessions (default ~/.codex/sessions, override CQ_CODEX_SESSIONS_DIR); active only when that dir exists
-scope.rs          QueryScope: --project, --session, --since parsing
+scope.rs          QueryScope: --project, --session, --since parsing; expands a --session prefix to the full id
 source.rs         Source: named transcript roots (`main` + discovered cenv envs); backs --source
 ```
 
@@ -88,6 +88,7 @@ CQ is a query tool, not a monitoring tool. Built-in commands infer current-conte
 - **stderr for progress, stdout for data.** "Scanned N files" and "No results." go to stderr so piped output stays clean.
 - **Project paths come from the registry, not the directory name.** `PROJECT_EXPR` in `views.rs` prefers the `cwd` captured at index time and only falls back to decoding the encoded directory name. The encoding is lossy (it eats dots as well as slashes), so the fallback is wrong for any path containing a dot or a hyphen. See `docs/session-storage.md`.
 - **ILIKE for project filtering.** `--project` does substring match, not exact.
+- **`--session` prefixes resolve once, in `main.rs`.** `scope::resolve_session` expands a prefix to the full ID after sync, so commands filter on `session_id = ?`. Matches in the current scope win over the rest of the index, and several matches is an error.
 - **`advisor()` calls use server-side content blocks, not `tool_use`/`tool_result`.** `claude_tool_calls_sql`/`claude_tool_results_sql` in `views.rs` special-case them so they surface as `name = 'advisor'`. The block shapes and why the result isn't where you'd expect are in `docs/session-storage.md`.
 
 ## Keeping docs in sync
@@ -115,6 +116,15 @@ cargo test              # all tests (unit + integration + view tests)
 - `src/` unit tests: Scope parsing, path encoding, file discovery, source discovery
 
 Fixtures live in `tests/fixtures/` as handcrafted JSONL files.
+
+A PR can't merge until CI passes `cargo test` and these too, so run them before pushing:
+
+```bash
+cargo clippy --locked --all-targets -- -D warnings
+cargo fmt --check
+```
+
+CI also checks that the PR title is a [Conventional Commit](https://www.conventionalcommits.org/), like `fix: expand session prefixes`. PRs are squash-merged, and release-please reads that title to decide on a release. `.github/workflows/pr-title.yml` lists the allowed types. That check isn't required, so GitHub will let you merge a bad title. Fix it first, or the change gets no release.
 
 ## Developing
 

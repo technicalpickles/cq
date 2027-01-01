@@ -1215,6 +1215,130 @@ fn session_not_found_errors() {
     );
 }
 
+/// `setup_env` plus copies of `simple_session.jsonl` under the given
+/// `(project name, session id)` pairs, for tests that need ids sharing a prefix.
+fn setup_sessions_env(sessions: &[(&str, &str)]) -> TestEnv {
+    let env = setup_env(&[]);
+    let transcript = std::fs::read_to_string(fixture_path("simple_session.jsonl")).unwrap();
+    for (project, id) in sessions {
+        let dir = env.projects.path().join(format!("-Users-test-{project}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(format!("{id}.jsonl")),
+            transcript
+                .replace("sess-001", id)
+                .replace("/Users/test/myproject", &format!("/Users/test/{project}")),
+        )
+        .unwrap();
+    }
+    env
+}
+
+#[test]
+fn session_prefix_matches_like_the_full_id() {
+    let session = TRACE_SESSION;
+    let env = setup_env_tree(session);
+    for command in ["sessions", "messages", "tools", "trace"] {
+        let run = |id: &str| {
+            let output = cq_cmd(&env)
+                .args([command, "--all", "--session", id])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{command} --session {id}");
+            // Sorted, because `cq tools` doesn't order tools with equal counts.
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            let mut lines: Vec<String> = stdout.lines().map(String::from).collect();
+            lines.sort();
+            lines
+        };
+        let full = run(session);
+        assert!(!full.is_empty(), "{command} should find the session");
+        // Eight characters is what the `cq sessions` table shows.
+        for prefix in [&session[..8], &session[..20], &session[..1]] {
+            assert_eq!(run(prefix), full, "{command} --session {prefix}");
+        }
+    }
+}
+
+#[test]
+fn session_prefix_names_the_bundle_after_the_full_id() {
+    let env = setup_bundle_env(BUNDLE_SESSION);
+    let out_dir = TempDir::new().unwrap();
+    cq_cmd(&env)
+        .current_dir(out_dir.path())
+        .args(["bundle", "--session", &BUNDLE_SESSION[..8]])
+        .assert()
+        .success();
+    assert!(out_dir
+        .path()
+        .join(format!("session-{BUNDLE_SESSION}.zip"))
+        .exists());
+}
+
+#[test]
+fn session_prefix_matches_codex_sessions() {
+    let env = setup_codex_env();
+    cq_cmd(&env)
+        .args(["sessions", "--all", "--session", "019a1b2c"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("019a1b2c"));
+}
+
+#[test]
+fn session_prefix_matching_several_sessions_errors() {
+    let first = "abcd1234-0000-4000-8000-000000000001";
+    let second = "abcd1234-0000-4000-8000-000000000002";
+    let env = setup_sessions_env(&[("myproject", first), ("myproject", second)]);
+    cq_cmd(&env)
+        .args(["sessions", "--all", "--session", "abcd1234"])
+        .assert()
+        .failure()
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains(
+            "Error: Session prefix 'abcd1234' matches 2 sessions",
+        ))
+        .stderr(predicate::str::contains(first))
+        .stderr(predicate::str::contains(second))
+        .stderr(predicate::str::contains("Hint:"));
+
+    // A full id is never ambiguous.
+    cq_cmd(&env)
+        .args(["sessions", "--all", "--session", second])
+        .assert()
+        .success();
+}
+
+#[test]
+fn session_prefix_prefers_the_current_scope() {
+    let mine = "abcd1234-0000-4000-8000-000000000001";
+    let other = "abcd1234-0000-4000-8000-000000000002";
+    let env = setup_sessions_env(&[("mine", mine), ("other", other)]);
+    let session_id = |project: &str| {
+        let output = cq_cmd(&env)
+            .args(["sessions", "--json", "--session", "abcd1234"])
+            .args(["--project", project])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(rows.len(), 1);
+        rows[0]["session_id"].as_str().unwrap().to_string()
+    };
+    assert_eq!(session_id("mine"), mine);
+    assert_eq!(session_id("other"), other);
+}
+
+#[test]
+fn session_prefix_not_found_errors() {
+    let env = setup_env(&["simple_session.jsonl"]);
+    cq_cmd(&env)
+        .args(["sessions", "--all", "--session", "00000000"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Session 00000000... not found."));
+}
+
 #[test]
 fn projects_always_unscoped() {
     let projects = TempDir::new().unwrap();

@@ -78,8 +78,9 @@ Tests use fixtures, not your real transcripts.
 - **Results are scoped by default** to the current directory's project when it
   has sessions, the active harness and the active Claude source. Use `--all` to
   see everything. A query that matches nothing prints `No results.` and exits 0.
-- **`--session` needs the full UUID.** The table output shows only the first
-  eight characters; `cq sessions --json` prints the whole id.
+- **`--session` takes a full UUID or the start of one**, such as the eight
+  characters the table shows. If that fits several sessions, cq exits 1 and
+  lists them.
 - **`cq search` can lag up to five minutes** behind new transcripts, and says so
   on stderr. Pass `--reindex` when you're testing a change to indexing.
 - **`cq trace --open` blocks until Ctrl-C** and opens a browser. Use
