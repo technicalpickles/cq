@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.2](https://github.com/technicalpickles/cq/compare/v0.12.1...v0.12.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* accept a UUID prefix for --session ([#103](https://github.com/technicalpickles/cq/issues/103)) ([1efb7e5](https://github.com/technicalpickles/cq/commit/1efb7e5498d6f2949d8b0ed61e4d678e9f7e1f8d))
+
 ## [0.12.1](https://github.com/technicalpickles/cq/compare/v0.12.0...v0.12.1) (2026-12-30)
 
 
